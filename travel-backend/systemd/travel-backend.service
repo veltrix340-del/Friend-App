@@ -1,0 +1,19 @@
+[Unit]
+Description=Social Travel Go Backend
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=travelapp
+WorkingDirectory=/opt/travel-backend
+EnvironmentFile=/opt/travel-backend/.env
+ExecStart=/opt/travel-backend/server
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+

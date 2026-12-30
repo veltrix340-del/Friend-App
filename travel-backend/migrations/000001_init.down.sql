@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS verification_records, emergency_contact, devices, notifications, blocked_users, reports, reviews, messages, connections, payments, expense_shares, expenses, journey_members, journey_requests, journey_stops, journeys, vehicle_images, vehicles, profiles, refresh_tokens, otp_codes, users CASCADE;

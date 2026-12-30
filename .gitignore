@@ -1,0 +1,62 @@
+# Environment & secrets (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.jks
+*.keystore
+key.properties
+service-account*.json
+google-services.json
+GoogleService-Info.plist
+
+# Go backend
+travel-backend/server
+travel-backend/server.exe
+travel-backend/bin/
+travel-backend/tmp/
+*.out
+*.test
+
+# Node / Vite download webpage
+node_modules/
+travel-web/dist/
+travel-web/public/downloads/*.apk
+travel-web/public/downloads/*.ipa
+npm-debug.log*
+yarn-error.log*
+
+# Flutter / Dart / Android / iOS
+travel-app/.dart_tool/
+travel-app/.flutter-plugins
+travel-app/.flutter-plugins-dependencies
+travel-app/.packages
+travel-app/build/
+travel-app/android/local.properties
+travel-app/android/.gradle/
+travel-app/android/app/debug/
+travel-app/android/app/profile/
+travel-app/android/app/release/
+travel-app/ios/Pods/
+travel-app/ios/.symlinks/
+travel-app/ios/Flutter/Flutter.framework
+travel-app/ios/Flutter/Flutter.podspec
+travel-app/ios/Flutter/ephemeral/
+travel-app/ios/Flutter/Generated.xcconfig
+travel-app/ios/Runner.xcworkspace/xcuserdata/
+*.apk
+*.aab
+*.ipa
+
+# Backups & logs
+*.sql.gz
+*.log
+backups/
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
