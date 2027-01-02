@@ -8,7 +8,7 @@ class ApiClient {
   static const _userKey = 'along_user_id';
 
   final FlutterSecureStorage storage;
-  final void Function()? onSessionExpired;
+  void Function()? onSessionExpired;
   late final Dio dio;
   bool _refreshing = false;
 

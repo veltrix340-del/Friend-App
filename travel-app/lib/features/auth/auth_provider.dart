@@ -28,14 +28,16 @@ class AuthState {
       );
 }
 
-final apiClientProvider = Provider<ApiClient>((ref) {
-  return ApiClient(
-    onSessionExpired: () => ref.read(authProvider.notifier).forceLogout(),
-  );
+final Provider<ApiClient> apiClientProvider = Provider<ApiClient>((ref) {
+  return ApiClient();
 });
 
-final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
-  return AuthNotifier(ref.read(apiClientProvider));
+final StateNotifierProvider<AuthNotifier, AuthState> authProvider =
+    StateNotifierProvider<AuthNotifier, AuthState>((ref) {
+  final client = ref.read(apiClientProvider);
+  final notifier = AuthNotifier(client);
+  client.onSessionExpired = notifier.forceLogout;
+  return notifier;
 });
 
 final refreshTickProvider = StateProvider<int>((ref) => 0);
