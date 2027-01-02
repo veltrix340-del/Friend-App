@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
+	"travel-backend/internal/appupdate"
 	"travel-backend/internal/auth"
 	"travel-backend/internal/config"
 	"travel-backend/internal/database"
@@ -56,6 +58,7 @@ func main() {
 	msgH := messages.NewHandler(pool, cfg.PreAcceptMsgLimit)
 	expH := expenses.NewHandler(pool)
 	socH := social.NewHandler(pool)
+	updH := appupdate.NewHandler()
 
 	allowCreds := true
 	for _, o := range cfg.AllowedOrigins {
@@ -79,6 +82,24 @@ func main() {
 		AllowCredentials: allowCreds,
 	}))
 
+	webDist := filepath.Join("..", "travel-web", "dist")
+	if _, err := os.Stat(filepath.Join(webDist, "index.html")); err == nil {
+		fileServer := http.FileServer(http.Dir(webDist))
+		r.Get("/", func(w http.ResponseWriter, r *http.Request) {
+			http.ServeFile(w, r, filepath.Join(webDist, "index.html"))
+		})
+		r.Handle("/assets/*", fileServer)
+	} else {
+		r.Get("/", func(w http.ResponseWriter, r *http.Request) {
+			response.JSON(w, http.StatusOK, map[string]string{
+				"service": "Along API",
+				"status":  "ok",
+				"health":  "/health",
+				"api":     "/api/v1",
+			})
+		})
+	}
+
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		pingCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
@@ -89,7 +110,11 @@ func main() {
 		response.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
+	// Direct APK download served with Android package headers (works over ngrok too)
+	r.Get("/downloads/along-android.apk", updH.DownloadAPK)
+
 	r.Route("/api/v1", func(api chi.Router) {
+		api.Get("/app/version", updH.Version)
 		api.Route("/auth", func(a chi.Router) {
 			a.Use(middleware.RateLimit(20, time.Minute))
 			a.Post("/register", authH.Register)

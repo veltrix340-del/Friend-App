@@ -1,6 +1,7 @@
 package journeys
 
 import (
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -51,8 +52,11 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	if req.Pickup.Name == "" {
 		req.Pickup = req.Origin
 	}
-	if req.DepartureAt.Before(time.Now().UTC()) {
-		response.Error(w, http.StatusBadRequest, "departure_at must be in the future")
+	now := time.Now().UTC()
+	if req.DepartureAt.Before(now.Add(-2 * time.Minute)) {
+		response.Error(w, http.StatusBadRequest,
+			"departure_at must be in the future (got "+req.DepartureAt.UTC().Format(time.RFC3339)+
+				", server UTC is "+now.Format(time.RFC3339)+")")
 		return
 	}
 	if req.Preference == "" {
@@ -86,6 +90,16 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, http.StatusBadRequest, "available_seats must be between 1 and vehicle capacity")
 		return
 	}
+
+	// Filter out any intermediate stops that duplicate origin or destination
+	filteredStops := make([]stopInput, 0, len(req.Stops))
+	for _, s := range req.Stops {
+		if s.Name == "" || s.Name == req.Origin.Name || s.Name == req.Destination.Name {
+			continue
+		}
+		filteredStops = append(filteredStops, s)
+	}
+	req.Stops = filteredStops
 
 	route := []matching.Point{{Name: req.Origin.Name, Lat: req.Origin.Lat, Lng: req.Origin.Lng}}
 	for _, s := range req.Stops {
@@ -450,23 +464,44 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, _ = tx.Exec(ctx, `UPDATE journeys SET status = 'completed', updated_at = NOW() WHERE id = $1`, journeyID)
-	_, _ = tx.Exec(ctx, `UPDATE journey_requests SET status = 'completed', updated_at = NOW() WHERE journey_id = $1 AND status = 'accepted'`, journeyID)
-	_, _ = tx.Exec(ctx, `UPDATE journey_members SET status = 'completed', completion_confirm = TRUE WHERE journey_id = $1 AND status = 'active'`, journeyID)
-	_, _ = tx.Exec(ctx, `
+	if _, err := tx.Exec(ctx, `UPDATE journeys SET status = 'completed', updated_at = NOW() WHERE id = $1`, journeyID); err != nil {
+		slog.Error("complete_journey_update_failed", "err", err)
+		response.Error(w, http.StatusInternalServerError, "could not complete journey")
+		return
+	}
+	if _, err := tx.Exec(ctx, `UPDATE journey_requests SET status = 'completed', updated_at = NOW() WHERE journey_id = $1 AND status = 'accepted'`, journeyID); err != nil {
+		slog.Error("complete_requests_update_failed", "err", err)
+		response.Error(w, http.StatusInternalServerError, "could not complete journey requests")
+		return
+	}
+	if _, err := tx.Exec(ctx, `UPDATE journey_members SET status = 'completed', completion_confirm = TRUE WHERE journey_id = $1 AND status = 'active'`, journeyID); err != nil {
+		slog.Error("complete_members_update_failed", "err", err)
+		response.Error(w, http.StatusInternalServerError, "could not complete journey members")
+		return
+	}
+	if _, err := tx.Exec(ctx, `
 		UPDATE profiles SET completed_journeys = completed_journeys + 1, updated_at = NOW()
 		WHERE user_id IN (SELECT user_id FROM journey_members WHERE journey_id = $1 AND status = 'completed')`,
 		journeyID,
-	)
-	_, _ = tx.Exec(ctx, `
+	); err != nil {
+		slog.Error("complete_profiles_update_failed", "err", err)
+		response.Error(w, http.StatusInternalServerError, "could not update profiles")
+		return
+	}
+	if _, err := tx.Exec(ctx, `
 		INSERT INTO notifications (user_id, type, title, body, data)
 		SELECT user_id, 'journey_completed', 'Journey Completed', 'How was your trip? Leave a review.',
-		       jsonb_build_object('journey_id', $1::text)
-		FROM journey_members WHERE journey_id = $1 AND status = 'completed'`,
+		       jsonb_build_object('journey_id', $1::uuid::text)
+		FROM journey_members WHERE journey_id = $1::uuid AND status = 'completed'`,
 		journeyID,
-	)
+	); err != nil {
+		slog.Error("complete_notifications_insert_failed", "err", err)
+		response.Error(w, http.StatusInternalServerError, "could not create completion notifications")
+		return
+	}
 
 	if err := tx.Commit(ctx); err != nil {
+		slog.Error("complete_commit_failed", "err", err)
 		response.Error(w, http.StatusInternalServerError, "commit failed")
 		return
 	}
@@ -504,17 +539,34 @@ func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, _ = tx.Exec(ctx, `UPDATE journeys SET status = 'cancelled', cancel_reason = $2, updated_at = NOW() WHERE id = $1`, journeyID, body.Reason)
-	_, _ = tx.Exec(ctx, `UPDATE journey_requests SET status = 'cancelled', updated_at = NOW() WHERE journey_id = $1 AND status IN ('pending','accepted')`, journeyID)
-	_, _ = tx.Exec(ctx, `UPDATE journey_members SET status = 'cancelled' WHERE journey_id = $1 AND role = 'passenger'`, journeyID)
-	_, _ = tx.Exec(ctx, `
+	if _, err := tx.Exec(ctx, `UPDATE journeys SET status = 'cancelled', cancel_reason = $2, updated_at = NOW() WHERE id = $1`, journeyID, body.Reason); err != nil {
+		slog.Error("cancel_journey_update_failed", "err", err)
+		response.Error(w, http.StatusInternalServerError, "could not cancel journey")
+		return
+	}
+	if _, err := tx.Exec(ctx, `UPDATE journey_requests SET status = 'cancelled', updated_at = NOW() WHERE journey_id = $1 AND status IN ('pending','accepted')`, journeyID); err != nil {
+		slog.Error("cancel_requests_update_failed", "err", err)
+		response.Error(w, http.StatusInternalServerError, "could not cancel requests")
+		return
+	}
+	if _, err := tx.Exec(ctx, `UPDATE journey_members SET status = 'cancelled' WHERE journey_id = $1 AND role = 'passenger'`, journeyID); err != nil {
+		slog.Error("cancel_members_update_failed", "err", err)
+		response.Error(w, http.StatusInternalServerError, "could not cancel members")
+		return
+	}
+	if _, err := tx.Exec(ctx, `
 		INSERT INTO notifications (user_id, type, title, body, data)
-		SELECT user_id, 'journey_cancelled', 'Journey Cancelled', $2, jsonb_build_object('journey_id', $1::text)
-		FROM journey_members WHERE journey_id = $1 AND user_id <> $3`,
+		SELECT user_id, 'journey_cancelled', 'Journey Cancelled', $2, jsonb_build_object('journey_id', $1::uuid::text)
+		FROM journey_members WHERE journey_id = $1::uuid AND user_id <> $3`,
 		journeyID, "A journey you joined was cancelled: "+body.Reason, ownerID,
-	)
+	); err != nil {
+		slog.Error("cancel_notifications_insert_failed", "err", err)
+		response.Error(w, http.StatusInternalServerError, "could not create cancellation notifications")
+		return
+	}
 
 	if err := tx.Commit(ctx); err != nil {
+		slog.Error("cancel_commit_failed", "err", err)
 		response.Error(w, http.StatusInternalServerError, "commit failed")
 		return
 	}

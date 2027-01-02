@@ -2,12 +2,14 @@ package database
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"sort"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -54,6 +56,11 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool, files fs.FS) error {
 		}
 		if _, err := tx.Exec(ctx, string(sqlBytes)); err != nil {
 			_ = tx.Rollback(ctx)
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Position > 0 {
+				return fmt.Errorf("exec migration %s at pos %d (line %d): %w",
+					name, pgErr.Position, 1+strings.Count(string(sqlBytes)[:pgErr.Position-1], "\n"), err)
+			}
 			return fmt.Errorf("exec migration %s: %w", name, err)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (filename) VALUES ($1)`, name); err != nil {

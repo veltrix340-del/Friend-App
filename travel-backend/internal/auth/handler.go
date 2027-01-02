@@ -2,6 +2,7 @@ package auth
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/big"
@@ -12,6 +13,7 @@ import (
 	"travel-backend/pkg/response"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -41,10 +43,17 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	req.FullName = strings.TrimSpace(req.FullName)
 	req.Email = strings.TrimSpace(strings.ToLower(req.Email))
 	req.Phone = strings.TrimSpace(req.Phone)
+	req.DOB = strings.TrimSpace(req.DOB)
 
 	if req.FullName == "" || (req.Email == "" && req.Phone == "") || len(req.Password) < 8 {
 		response.Error(w, http.StatusBadRequest, "name, email or phone, and 8+ char password are required")
 		return
+	}
+	if req.DOB != "" {
+		if _, err := time.Parse("2006-01-02", req.DOB); err != nil {
+			response.Error(w, http.StatusBadRequest, "date of birth must be in YYYY-MM-DD format")
+			return
+		}
 	}
 
 	pwHash, err := HashPassword(req.Password)
@@ -80,7 +89,19 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		req.FullName, emailPtr, phonePtr, pwHash, dobPtr,
 	).Scan(&userID)
 	if err != nil {
-		response.Error(w, http.StatusConflict, "account with this email or phone already exists")
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) {
+			if pgErr.Code == "23505" {
+				response.Error(w, http.StatusConflict, "account with this email or phone already exists")
+				return
+			}
+			if pgErr.Code == "22007" || pgErr.Code == "22008" {
+				response.Error(w, http.StatusBadRequest, "date of birth must be in YYYY-MM-DD format")
+				return
+			}
+		}
+		slog.Error("register_insert_failed", "err", err)
+		response.Error(w, http.StatusInternalServerError, "could not create account")
 		return
 	}
 

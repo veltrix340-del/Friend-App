@@ -60,7 +60,7 @@ func Match(q Query, candidates []Candidate) []Result {
 	}
 
 	riderTripKm := HaversineKm(q.Origin, q.Destination)
-	var results []Result
+	results := []Result{}
 
 	for _, c := range candidates {
 		if c.AvailableSeats < q.MinSeats || len(c.Waypoints) < 2 {
@@ -110,7 +110,7 @@ func Match(q Query, candidates []Candidate) []Result {
 		score := math.Round((overlapScore*40+pickupScore*25+destScore*20+timeScore*15)*10) / 10
 
 		matchType := "overlapping_route"
-		var reasons []string
+		reasons := []string{}
 		if exactDest {
 			matchType = "exact_destination"
 			reasons = append(reasons, "Same destination")

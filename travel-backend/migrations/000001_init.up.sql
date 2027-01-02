@@ -95,13 +95,13 @@ CREATE TABLE journeys (
     departure_at TIMESTAMPTZ NOT NULL,
     total_seats INT NOT NULL CHECK (total_seats BETWEEN 1 AND 8),
     available_seats INT NOT NULL CHECK (available_seats >= 0 AND available_seats <= total_seats),
-    estimated_distance_km NUMERIC (8, 2) NOT NULL DEFAULT 0,
+    estimated_distance_km NUMERIC(8, 2) NOT NULL DEFAULT 0,
     preference TEXT NOT NULL DEFAULT 'both' CHECK (preference IN ('company', 'expense_sharing', 'both')),
     description TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'full', 'in_progress', 'completed', 'cancelled')),
     cancel_reason TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX idx_journeys_departure_status ON journeys(departure_at, status);
@@ -154,7 +154,7 @@ CREATE TABLE journey_members (
     user_id UUID NOT NULL REFERENCES users(id),
     request_id UUID REFERENCES journey_requests(id),
     role TEXT NOT NULL CHECK (role IN ('driver', 'passenger')),
-    seats INT NOT NULL DEFAULT 1 CHECK (seats >= 1,
+    seats INT NOT NULL DEFAULT 1 CHECK (seats >= 1),
     ride_distance_km NUMERIC(8, 2) NOT NULL DEFAULT 0,
     completion_confirm BOOLEAN NOT NULL DEFAULT FALSE,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'cancelled', 'completed')),
@@ -184,6 +184,7 @@ CREATE TABLE expense_shares (
     user_id UUID NOT NULL REFERENCES users(id),
     amount_paise BIGINT NOT NULL CHECK (amount_paise >= 0),
     approval TEXT NOT NULL DEFAULT 'pending' CHECK (approval IN ('pending', 'approved', 'disputed')),
+    dispute_note TEXT,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'partial', 'paid', 'disputed', 'settled')),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (expense_id, user_id)
@@ -194,7 +195,7 @@ CREATE INDEX idx_shares_user ON expense_shares(user_id, status);
 -- 11. Payments
 CREATE TABLE payments (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    share_id UUID NOT NULL REFERENCES expense_shares(id) ON DEFAULT CASCADE,
+    share_id UUID NOT NULL REFERENCES expense_shares(id) ON DELETE CASCADE,
     payer_id UUID NOT NULL REFERENCES users(id),
     receiver_id UUID NOT NULL REFERENCES users(id),
     amount_paise BIGINT NOT NULL CHECK (amount_paise > 0),
@@ -238,7 +239,7 @@ CREATE TABLE reviews (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     journey_id UUID NOT NULL REFERENCES journeys(id) ON DELETE CASCADE,
     reviewer_id UUID NOT NULL REFERENCES users(id),
-    reviewee_id NOT NULL REFERENCES users(id),
+    reviewee_id UUID NOT NULL REFERENCES users(id),
     rating INT NOT NULL CHECK (rating BETWEEN 1 AND 5),
     comment TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -251,7 +252,7 @@ CREATE TABLE reports (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     reporter_id UUID NOT NULL REFERENCES users(id),
     reported_user_id UUID NOT NULL REFERENCES users(id),
-    jpurney_id UUID REFERENCES journeys(id) ON DELETE SET NULL,
+    journey_id UUID REFERENCES journeys(id) ON DELETE SET NULL,
     request_id UUID REFERENCES journey_requests(id) ON DELETE SET NULL,
     reason TEXT NOT NULL,
     details TEXT NOT NULL DEFAULT '',
@@ -259,16 +260,16 @@ CREATE TABLE reports (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE blocked_user (
+CREATE TABLE blocked_users (
     blocker_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     blocked_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (blocker_id, blocked_id),
-    CHEKC (blocker_id <> blocked_id)
+    CHECK (blocker_id <> blocked_id)
 );
 
 -- 16. Notifications
-CREATE TABLE nptifications (
+CREATE TABLE notifications (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     type TEXT NOT NULL,

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bufio"
 	"log/slog"
 	"os"
 	"strconv"
@@ -21,6 +22,8 @@ type Config struct {
 }
 
 func Load() Config {
+	loadDotEnv(".env")
+
 	accessMin, _ := strconv.Atoi(getenv("ACCESS_TOKEN_TTL_MIN", "30"))
 	refreshDays, _ := strconv.Atoi(getenv("REFRESH_TOKEN_TTL_DAYS", "30"))
 	msgLimit, _ := strconv.Atoi(getenv("PRE_ACCEPT_MSG_LIMIT", "10"))
@@ -56,4 +59,30 @@ func getenv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// loadDotEnv loads key=value pairs from .env if present without overriding existing env vars.
+func loadDotEnv(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		val = strings.Trim(strings.TrimSpace(val), `"'`)
+		if key != "" && os.Getenv(key) == "" {
+			_ = os.Setenv(key, val)
+		}
+	}
 }
